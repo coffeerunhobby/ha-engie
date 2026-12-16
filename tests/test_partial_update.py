@@ -36,3 +36,20 @@ async def test_the_update_fails_only_when_nothing_refreshed(loaded):
     await coordinator.async_refresh()
 
     assert not coordinator.last_update_success
+
+
+async def test_a_failed_place_that_left_the_account_ends_the_short_retry(loaded, monkeypatch):
+    coordinator = loaded.runtime_data
+    normal = coordinator.update_interval
+    StubApi.failing_poc = P.POC_B
+    await coordinator.async_refresh()
+    assert coordinator.update_interval < normal
+
+    get_places = StubApi.async_get_places
+
+    async def without_b(self):
+        return [p for p in await get_places(self) if p.poc != P.POC_B]
+
+    monkeypatch.setattr(StubApi, "async_get_places", without_b)
+    await coordinator.async_refresh()
+    assert coordinator.update_interval == normal

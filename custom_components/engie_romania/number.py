@@ -82,6 +82,10 @@ class EngieReadingNumber(EngiePlaceEntity, RestoreNumber):
         await super().async_added_to_hass()
         if (last := await self.async_get_last_number_data()) is not None:
             self._value = last.native_value
+        # The index this value was typed against: after a restart too, only a
+        # newer one may replace it.
+        if (state := await self.async_get_last_state()) is not None:
+            self._last_index = state.attributes.get("last_known_index")
         self._follow_last_index()
 
     @callback
@@ -96,7 +100,7 @@ class EngieReadingNumber(EngiePlaceEntity, RestoreNumber):
         refuses it instead of sending a number the user never entered.
         """
         last = self._meter.last_index if self._meter else None
-        if last is None or last == self._last_index:
+        if last is None or (last == self._last_index and self._value is not None):
             return
         self._last_index = last
         if self._value is None or self._value < last:
@@ -107,7 +111,8 @@ class EngieReadingNumber(EngiePlaceEntity, RestoreNumber):
         return self._value
 
     async def async_set_native_value(self, value: float) -> None:
-        self._value = value
+        # ENGIE takes whole units: show the number that will be sent.
+        self._value = float(int(value))
         self.async_write_ha_state()
 
     @property

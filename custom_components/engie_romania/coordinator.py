@@ -90,6 +90,8 @@ class EngieCoordinator(DataUpdateCoordinator[dict[str, PointData]]):
             raise UpdateFailed("No place of consumption found on this MyENGIE account")
 
         self.listed_places = {place.poc for place in places}
+        # A failed place that left the account must not keep the short retry going.
+        self._failed_places &= self.listed_places
         previous: dict[str, PointData] = self.data or {}
         payments_by_pa: dict[str, list[Payment]] = {}
         result: dict[str, PointData] = {}

@@ -113,3 +113,38 @@ async def test_the_staged_value_follows_a_newer_index_but_never_a_typo(hass: Hom
     coordinator.async_set_updated_data(coordinator.data)
     await hass.async_block_till_done()
     assert float(hass.states.get(NUMBER).state) == first + 300
+
+
+async def test_the_staged_value_shows_the_whole_number_that_is_sent(hass: HomeAssistant, loaded):
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": NUMBER, "value": 1400.9}, blocking=True
+    )
+    assert float(hass.states.get(NUMBER).state) == 1400
+
+
+@pytest.mark.parametrize(("seen", "expected"), [("same", "typed"), ("older", "last")])
+async def test_after_a_restart_only_a_newer_index_replaces_a_low_value(
+    hass: HomeAssistant, loaded, seen, expected
+):
+    from unittest.mock import AsyncMock
+
+    from homeassistant.components.number import NumberExtraStoredData
+    from homeassistant.core import State
+
+    from custom_components.engie_romania.number import EngieReadingNumber
+
+    last = loaded.runtime_data.data[P.POC_A].meter("gaz").last_index
+    typed = last - 50
+    number = EngieReadingNumber(loaded.runtime_data, loaded, P.POC_A, "gaz")
+    number.hass = hass
+    number.async_get_last_number_data = AsyncMock(
+        return_value=NumberExtraStoredData(None, None, None, None, typed)
+    )
+    known = last if seen == "same" else last - 100
+    number.async_get_last_state = AsyncMock(
+        return_value=State(NUMBER, str(typed), {"last_known_index": known})
+    )
+    await number.async_added_to_hass()
+    assert number.native_value == (typed if expected == "typed" else last)
+    await number.async_will_remove_from_hass()
+    number._call_on_remove_callbacks()
