@@ -10,6 +10,10 @@ without calling ENGIE — when:
 * the value is missing or below the last known index (a meter cannot run
   backwards, and a typo here becomes a wrong bill).
 
+When ENGIE already has a reading for the window, from the distributor or the app,
+it takes no other. The first press then says so; only a second one soon after
+sends, in case ENGIE changed its index for some other reason.
+
 Nothing is ever sent automatically; only a press sends.
 """
 
@@ -17,10 +21,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from aioengieromania import (
+    EngieAlreadyReadError,
     EngieAuthError,
     EngieConnectionError,
     EngieError,
@@ -42,6 +47,10 @@ _LOGGER = logging.getLogger(__name__)
 
 # One submission at a time, across every meter of the account.
 PARALLEL_UPDATES = 1
+
+
+# How long a second press counts as "send anyway".
+CONFIRM_WITHIN = timedelta(minutes=1)
 
 
 def _today() -> date:
@@ -90,6 +99,7 @@ class EngieSubmitReadingButton(EngiePlaceEntity, ButtonEntity):
         self._attr_translation_key = f"submit_reading_{self._name}"
         # Two quick presses must not both get past the once-per-window check.
         self._lock = asyncio.Lock()
+        self._warned_at: datetime | None = None
 
     @property
     def _meter(self) -> Meter | None:
@@ -110,13 +120,15 @@ class EngieSubmitReadingButton(EngiePlaceEntity, ButtonEntity):
         submissions = self.coordinator.submissions
         window_open = meter.self_read_open(_today())
         submitted = submissions.already_submitted(self._poc, self._division, meter.window_end)
+        already_read = submissions.already_read(self._poc, self._division, meter.window_end)
         last = submissions.last(self._poc, self._division) or {}
         return {
-            "will_submit_to_engie": window_open and not submitted,
+            "will_submit_to_engie": window_open and not submitted and not already_read,
             "window_open": window_open,
             "window_start": meter.window_start.isoformat() if meter.window_start else None,
             "window_end": meter.window_end.isoformat() if meter.window_end else None,
             "already_submitted_this_window": submitted,
+            "engie_already_has_reading": already_read,
             "last_submitted_index": last.get("index"),
             "last_submitted_at": last.get("at"),
         }
@@ -170,11 +182,23 @@ class EngieSubmitReadingButton(EngiePlaceEntity, ButtonEntity):
             last = submissions.last(self._poc, self._division) or {}
             raise self._error("already_submitted", index=str(last.get("index")))
 
+        if submissions.already_read(self._poc, self._division, meter.window_end):
+            now = dt_util.utcnow()
+            if self._warned_at is None or now - self._warned_at > CONFIRM_WITHIN:
+                self._warned_at = now
+                raise self._error("already_read", last=f"{meter.last_index or 0:g}")
+            self._warned_at = None
+
         api = self.coordinator.api
         if api is None:
             raise self._error("not_ready")
         try:
             await api.async_submit_index(point, meter, index)
+        except EngieAlreadyReadError as err:
+            submissions.mark_read(self._poc, self._division, meter.window_end)
+            await submissions.async_save()
+            self.async_write_ha_state()
+            raise self._error("rejected", index=str(index), reason=str(err)) from err
         except EngieRejectedError as err:
             raise self._error("rejected", index=str(index), reason=str(err)) from err
         except EngieAuthError as err:

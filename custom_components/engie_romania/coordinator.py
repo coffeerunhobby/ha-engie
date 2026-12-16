@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_DEVICE_ID, DOMAIN, RETRY_INTERVAL, UPDATE_INTERVAL
 from .crypto import EngieCipher
@@ -95,6 +96,8 @@ class EngieCoordinator(DataUpdateCoordinator[dict[str, PointData]]):
         previous: dict[str, PointData] = self.data or {}
         payments_by_pa: dict[str, list[Payment]] = {}
         result: dict[str, PointData] = {}
+        today = dt_util.now().date()
+        index_changed = False
         for place in places:
             try:
                 if place.pa not in payments_by_pa:
@@ -117,7 +120,15 @@ class EngieCoordinator(DataUpdateCoordinator[dict[str, PointData]]):
                 await async_update_consumption_statistics(
                     self.hass, place.poc, division, point.address or place.poc, months
                 )
+            for meter in point.meters:
+                open_until = meter.window_end if meter.self_read_open(today) else None
+                index_changed |= self.submissions.note_index(
+                    place.poc, meter.division, meter.last_index, open_until
+                )
             result[place.poc] = point
+
+        if index_changed:
+            await self.submissions.async_save()
 
         if not any(p.poc not in self._failed_places for p in places):
             raise UpdateFailed("No MyENGIE place of consumption could be refreshed")

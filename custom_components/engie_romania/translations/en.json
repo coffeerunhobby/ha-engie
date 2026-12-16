@@ -129,6 +129,9 @@
     "not_ready": {
       "message": "The MyENGIE connection is not ready yet."
     },
+    "already_read": {
+      "message": "ENGIE already has a {service} reading for this period: {last}. It accepts only one, so nothing was sent. Press again within a minute to send yours anyway."
+    },
     "rejected": {
       "message": "ENGIE refused index {index}: {reason}"
     },

@@ -6,13 +6,14 @@ All values are SYNTHETIC; only the HTTP client is stubbed. The stub's window is
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 import pytest
 
 pytest.importorskip("homeassistant")
 
+from aioengieromania import EngieAlreadyReadError  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
@@ -148,3 +149,57 @@ async def test_after_a_restart_only_a_newer_index_replaces_a_low_value(
     assert number.native_value == (typed if expected == "typed" else last)
     await number.async_will_remove_from_hass()
     number._call_on_remove_callbacks()
+
+
+async def test_a_reading_from_elsewhere_is_announced_before_anything_is_sent(
+    hass: HomeAssistant, loaded, monkeypatch
+):
+    """The distributor reads the meter: ENGIE's index moves while the window is open."""
+    coordinator = loaded.runtime_data
+    get_point = StubApi.async_get_point
+
+    async def read_by_distributor(self, place):
+        point = await get_point(self, place)
+        point.meter("gaz").last_index = 1290.0
+        return point
+
+    monkeypatch.setattr(StubApi, "async_get_point", read_by_distributor)
+    with patch(
+        "custom_components.engie_romania.coordinator.dt_util.now", return_value=datetime(2026, 10, 25)
+    ):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    attrs = hass.states.get(BUTTON).attributes
+    assert attrs["engie_already_has_reading"] is True
+    assert attrs["will_submit_to_engie"] is False
+
+    with pytest.raises(HomeAssistantError, match="already has a gas reading for this period: 1290"):
+        await _stage_and_press(hass, 1300)
+    assert StubApi.submitted == []
+    # The owner insists: the second press sends.
+    await _stage_and_press(hass, 1300)
+    assert len(StubApi.submitted) == 1
+
+
+async def test_an_index_that_moves_outside_the_window_is_not_this_periods(loaded):
+    store = loaded.runtime_data.submissions
+    end = date(2026, 11, 18)
+    assert store.note_index("p", "gaz", 100.0, end) is True  # first sight says nothing
+    assert store.already_read("p", "gaz", end) is False
+    assert store.note_index("p", "gaz", 110.0, None) is True
+    assert store.already_read("p", "gaz", end) is False
+    assert store.note_index("p", "gaz", 110.0, end) is False
+    assert store.note_index("p", "gaz", 120.0, end) is True
+    assert store.already_read("p", "gaz", end) is True
+    assert store.already_read("p", "gaz", date(2026, 12, 18)) is False
+
+
+async def test_engies_own_word_that_the_period_was_read_is_remembered(hass: HomeAssistant, loaded):
+    reason = "Pentru acest loc de consum avem deja un index citit înregistrat. " + "Detalii. " * 30
+    StubApi.submit_error = EngieAlreadyReadError(reason)
+    with pytest.raises(HomeAssistantError) as err:
+        await _stage_and_press(hass, 1300)
+    assert reason in str(err.value)
+    assert hass.states.get(BUTTON).attributes["engie_already_has_reading"] is True
+    with pytest.raises(HomeAssistantError, match="already has a gas reading"):
+        await _stage_and_press(hass, 1300)

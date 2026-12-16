@@ -41,7 +41,9 @@ the value is below the last known index (a meter cannot run backwards). If ENGIE
 refuses the index, its own reason is shown. Nothing is ever sent automatically.
 
 The button's attributes show what the next press will do: `will_submit_to_engie`,
-`window_open`, `window_start`, `window_end` and `already_submitted_this_window`.
+`window_open`, `window_start`, `window_end`, `already_submitted_this_window` and
+`engie_already_has_reading`. That last one means the distributor or the app was first:
+the first press only tells you, and a second one within a minute sends anyway.
 
 ## Examples
 
@@ -114,8 +116,9 @@ action on any of its entities, for example from an automation.
 - **kWh for gas.** ENGIE bills gas in kWh; only the meter index is in cubic metres.
 - **Three years of history** are available from ENGIE. Older months stay in Home
   Assistant once imported.
-- **One self-reading per window**, as ENGIE allows. An index sent from the app is not
-  seen here, so the button does not know about it; ENGIE then refuses a second one.
+- **One reading per window.** When the distributor reads the meter, or an index is sent
+  from the app, ENGIE takes no other for that period. The button says so once ENGIE
+  shows the new index, which can take up to 6 hours to reach Home Assistant.
 - Invoices cannot be paid or downloaded from Home Assistant.
 
 ## Troubleshooting
