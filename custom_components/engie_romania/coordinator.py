@@ -49,6 +49,8 @@ class EngieCoordinator(DataUpdateCoordinator[dict[str, PointData]]):
         self._cipher = cipher
         self.api: EngieClient | None = None
         self.submissions = EngieSubmissionStore(hass, config_entry.entry_id)
+        # Every place MyENGIE lists on the account, refreshed or not.
+        self.listed_places: set[str] = set()
         # Places whose last refresh failed, so each outage is logged once.
         self._failed_places: set[str] = set()
 
@@ -87,6 +89,7 @@ class EngieCoordinator(DataUpdateCoordinator[dict[str, PointData]]):
         if not places:
             raise UpdateFailed("No place of consumption found on this MyENGIE account")
 
+        self.listed_places = {place.poc for place in places}
         previous: dict[str, PointData] = self.data or {}
         payments_by_pa: dict[str, list[Payment]] = {}
         result: dict[str, PointData] = {}

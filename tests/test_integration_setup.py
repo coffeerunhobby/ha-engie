@@ -148,6 +148,29 @@ async def test_older_entries_lose_the_interval_setting(loaded):
     assert CONF_UPDATE_INTERVAL not in loaded.data
 
 
+async def test_only_a_place_that_left_the_account_can_be_deleted(hass: HomeAssistant, loaded):
+    from homeassistant.helpers import device_registry as dr
+
+    from custom_components.engie_romania import async_remove_config_entry_device
+
+    devices = dr.async_get(hass)
+    identifier = (DOMAIN, f"{loaded.entry_id}_{P.POC_B}")
+    device = next(
+        d
+        for d in dr.async_entries_for_config_entry(devices, loaded.entry_id)
+        if identifier in d.identifiers
+    )
+    coordinator = loaded.runtime_data
+
+    # Listed but failing is still on the account.
+    StubApi.failing_poc = P.POC_B
+    await coordinator.async_refresh()
+    assert not await async_remove_config_entry_device(hass, loaded, device)
+
+    coordinator.listed_places = {P.POC_A}
+    assert await async_remove_config_entry_device(hass, loaded, device)
+
+
 def test_the_library_is_pinned_at_the_integration_version():
     """aioengieromania and the integration release under one version number."""
     root = Path(__file__).parent.parent

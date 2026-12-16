@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 
 import pytest
@@ -57,6 +58,31 @@ def test_months_are_ordered_oldest_first():
     assert [start.month for start, _, _ in monthly_points(months)] == [7, 9]
 
 
+async def _wait_for_rows(hass, stat_id, expected):
+    """Wait until the recorder holds exactly ``expected`` as ``(state, sum)`` rows.
+
+    Its own "block till done" can return just before the last import is written.
+    """
+    rows = None
+    for _ in range(100):
+        await get_instance(hass).async_block_till_done()
+        stats = await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            dt_util.utc_from_timestamp(0),
+            None,
+            {stat_id},
+            "hour",
+            None,
+            {"state", "sum"},
+        )
+        rows = [(r["state"], r["sum"]) for r in stats.get(stat_id, [])]
+        if rows == expected:
+            return
+        await asyncio.sleep(0.05)
+    assert rows == expected
+
+
 async def test_months_older_than_engies_window_keep_the_running_total(recorder_mock, hass):
     """ENGIE returns three years; the month that drops out stays the base of the total.
 
@@ -72,8 +98,7 @@ async def test_months_older_than_engies_window_keep_the_running_total(recorder_m
             StatisticData(start=_month(2026, 8), state=50.0, sum=50.0),
         ],
     )
-    await hass.async_block_till_done()
-    await get_instance(hass).async_block_till_done()
+    await _wait_for_rows(hass, stat_id, [(100.0, 100.0), (50.0, 50.0)])
 
     await async_update_consumption_statistics(
         hass,
@@ -82,21 +107,4 @@ async def test_months_older_than_engies_window_keep_the_running_total(recorder_m
         "p1",
         [MonthlyConsumption(date(2026, 8, 1), 50.0), MonthlyConsumption(date(2026, 9, 1), 30.0)],
     )
-    await hass.async_block_till_done()
-    await get_instance(hass).async_block_till_done()
-
-    stats = await get_instance(hass).async_add_executor_job(
-        statistics_during_period,
-        hass,
-        dt_util.utc_from_timestamp(0),
-        None,
-        {stat_id},
-        "hour",
-        None,
-        {"state", "sum"},
-    )
-    assert [(r["state"], r["sum"]) for r in stats[stat_id]] == [
-        (100.0, 100.0),
-        (50.0, 150.0),
-        (30.0, 180.0),
-    ]
+    await _wait_for_rows(hass, stat_id, [(100.0, 100.0), (50.0, 150.0), (30.0, 180.0)])

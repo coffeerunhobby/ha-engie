@@ -6,8 +6,9 @@ import logging
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntry
 
-from .const import CONF_UPDATE_INTERVAL
+from .const import CONF_UPDATE_INTERVAL, DOMAIN
 from .coordinator import EngieConfigEntry, EngieCoordinator
 from .crypto import EngieCipher
 from .store import EngieSubmissionStore
@@ -35,6 +36,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: EngieConfigEntry) -> boo
 async def async_unload_entry(hass: HomeAssistant, entry: EngieConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: EngieConfigEntry, device: DeviceEntry
+) -> bool:
+    """Let the user delete a place that is no longer on the account.
+
+    Not done automatically: a place missing from one answer would otherwise lose
+    its history and every name the user gave it.
+    """
+    listed = {(DOMAIN, f"{entry.entry_id}_{poc}") for poc in entry.runtime_data.listed_places}
+    return not listed & device.identifiers
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: EngieConfigEntry) -> bool:

@@ -85,3 +85,31 @@ async def test_a_refusal_shows_engies_reason_and_allows_a_retry(hass: HomeAssist
     StubApi.reject_index = None
     await _stage_and_press(hass, 1300)
     assert len(StubApi.submitted) == 1
+
+
+async def test_the_staged_value_follows_a_newer_index_but_never_a_typo(hass: HomeAssistant, loaded):
+    coordinator = loaded.runtime_data
+    meter = coordinator.data[P.POC_A].meter("gaz")
+    first = meter.last_index
+
+    async def stage(value):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": NUMBER, "value": value}, blocking=True
+        )
+
+    await stage(first - 1)
+    coordinator.async_set_updated_data(coordinator.data)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(NUMBER).state) == first - 1
+
+    meter.last_index = first + 200
+    coordinator.async_set_updated_data(coordinator.data)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(NUMBER).state) == first + 200
+
+    # A reading already typed in, above the new index, is kept.
+    await stage(first + 300)
+    meter.last_index = first + 250
+    coordinator.async_set_updated_data(coordinator.data)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(NUMBER).state) == first + 300

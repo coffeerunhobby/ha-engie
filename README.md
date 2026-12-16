@@ -2,7 +2,11 @@
 
 Unofficial Home Assistant integration for MyENGIE România accounts.
 
-**Status: in development (0.5.0).** Available in the HACS default store.
+## What you can do with it
+
+- See what you owe at every place, and get a notification before an invoice is late
+- Follow gas and electricity consumption in the Energy Dashboard
+- Be reminded when the self-reading window opens, and send the index without the app
 
 ## What it shows
 
@@ -27,8 +31,8 @@ Statistics Graph card.
 ENGIE accepts one self-read meter index per metered service during a few days each
 month. To send one from Home Assistant:
 
-1. Enter the index in **Gas reading to submit** (or the electricity one). It starts at
-   the last known index; changing it sends nothing.
+1. Enter the index in **Gas reading to submit** (or the electricity one). It shows
+   ENGIE's last known index until you type yours; changing it sends nothing.
 2. Press **Submit gas reading**.
 
 The press is refused, with the reason and without contacting ENGIE, when the window
@@ -38,6 +42,40 @@ refuses the index, its own reason is shown. Nothing is ever sent automatically.
 
 The button's attributes show what the next press will do: `will_submit_to_engie`,
 `window_open`, `window_start`, `window_end` and `already_submitted_this_window`.
+
+## Examples
+
+A reminder when the self-reading window opens, and one three days before an invoice is
+due. Replace `1234567890` with your place number, and check the entity ids against your
+own: installs older than 0.3.0 keep slightly different ones.
+
+```yaml
+automation:
+  - alias: "ENGIE: time to read the gas meter"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.engie_romania_1234567890_gas_self_reading_open
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          message: "ENGIE accepts the gas meter index now."
+
+  - alias: "ENGIE: invoice due soon"
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    conditions:
+      - condition: template
+        value_template: >
+          {% set due = states('sensor.engie_romania_1234567890_due_date_relative') | as_datetime(none) %}
+          {{ due is not none and 0 <= (due - now()).days < 3 }}
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            {{ states('sensor.engie_romania_1234567890_amount_due') }} RON due to ENGIE.
+```
 
 ## Installation
 
@@ -68,6 +106,31 @@ password later: the entry's **⋮ → Reconfigure**.
 The integration asks MyENGIE every 6 hours: ENGIE bills monthly and the meter index
 changes at most daily. To refresh sooner, call the `homeassistant.update_entity`
 action on any of its entities, for example from an automation.
+
+## Known limitations
+
+- **Billed, not measured.** Consumption is what ENGIE invoiced for each month, estimates
+  and corrections included. A correction shows as a negative month.
+- **kWh for gas.** ENGIE bills gas in kWh; only the meter index is in cubic metres.
+- **Three years of history** are available from ENGIE. Older months stay in Home
+  Assistant once imported.
+- **One self-reading per window**, as ENGIE allows. An index sent from the app is not
+  seen here, so the button does not know about it; ENGIE then refuses a second one.
+- Invoices cannot be paid or downloaded from Home Assistant.
+
+## Troubleshooting
+
+- **"Invalid e-mail or password"**: check that the same details work in the MyENGIE app.
+  After changing the password there, use the entry's **⋮ → Reconfigure**.
+- **Everything is unavailable**: MyENGIE did not answer, often during its maintenance.
+  The integration tries again every 15 minutes; nothing needs to be done.
+- **"Did not confirm the reading"**: the index may have arrived. Look in the MyENGIE app
+  before pressing the button again.
+- **A place is no longer yours**: once it has left your MyENGIE account, open its device
+  and choose **⋮ → Delete**.
+- **Reporting a problem**: attach the diagnostics file (**⋮ → Download diagnostics** on
+  the entry) to an [issue](https://github.com/coffeerunhobby/ha-engie/issues). Account,
+  place and meter numbers are removed from it.
 
 ## Removal
 

@@ -60,14 +60,14 @@ rules:
     status: exempt
     comment: A cloud account; there is nothing on the network to discover.
   docs-data-update: done
-  docs-examples: todo
-  docs-known-limitations: todo
+  docs-examples: done
+  docs-known-limitations: done
   docs-supported-devices:
     status: exempt
     comment: A service, not a device.
   docs-supported-functions: done
-  docs-troubleshooting: todo
-  docs-use-cases: todo
+  docs-troubleshooting: done
+  docs-use-cases: done
   dynamic-devices: done
   entity-category: done
   entity-device-class: done
@@ -76,8 +76,16 @@ rules:
   exception-translations: done
   icon-translations: done
   reconfiguration-flow: done
-  repair-issues: todo
-  stale-devices: todo
+  repair-issues:
+    status: exempt
+    comment: >
+      Signing in again is the only problem a user can solve, and that is the
+      reauthentication flow.
+  stale-devices:
+    status: done
+    comment: >
+      The user deletes a place that left the account; one missing answer from
+      MyENGIE must not delete a device and its history.
 
   # Platinum
   async-dependency: done

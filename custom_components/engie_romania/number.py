@@ -71,6 +71,7 @@ class EngieReadingNumber(EngiePlaceEntity, RestoreNumber):
             UnitOfVolume.CUBIC_METERS if division == DIVISION_GAS else UnitOfEnergy.KILO_WATT_HOUR
         )
         self._value: float | None = None
+        self._last_index: float | None = None
 
     @property
     def _meter(self) -> Meter | None:
@@ -81,9 +82,25 @@ class EngieReadingNumber(EngiePlaceEntity, RestoreNumber):
         await super().async_added_to_hass()
         if (last := await self.async_get_last_number_data()) is not None:
             self._value = last.native_value
-        if self._value is None and (meter := self._meter) is not None:
-            # Start from the last known index rather than zero.
-            self._value = meter.last_index
+        self._follow_last_index()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._follow_last_index()
+        super()._handle_coordinator_update()
+
+    def _follow_last_index(self) -> None:
+        """Start from the last known index, and again whenever ENGIE has a newer one.
+
+        Only then: a value typed too low stays as typed, so the submit button
+        refuses it instead of sending a number the user never entered.
+        """
+        last = self._meter.last_index if self._meter else None
+        if last is None or last == self._last_index:
+            return
+        self._last_index = last
+        if self._value is None or self._value < last:
+            self._value = last
 
     @property
     def native_value(self) -> float | None:
