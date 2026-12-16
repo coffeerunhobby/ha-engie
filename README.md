@@ -16,6 +16,8 @@ Each place of consumption on the account becomes a device with:
   the invoice history as attributes
 - **Last invoice**, **Last payment**
 - **Due date** and **Due date (relative)** — the earliest unpaid invoice's deadline
+- **Unpaid invoice** — a `problem` binary sensor, red from the day an invoice is issued
+  until it is paid
 - **Overdue** — also as a `problem` binary sensor, red on a dashboard card when an
   invoice is unpaid past its due date
 - **Gas meter index** (m³) / **Electricity meter index** (kWh)

@@ -41,15 +41,9 @@ def _today() -> date:
     return dt_util.now().date()
 
 
-def _next_due_date(point: PointData) -> date | None:
-    """The earliest unpaid invoice's due date; ``None`` once everything is paid."""
-    dated = [i.due_date for i in point.unpaid_invoices if i.due_date]
-    return min(dated) if dated else None
-
-
 def _due_datetime(point: PointData) -> datetime | None:
     """Reported as a timestamp so Home Assistant shows "in 3 days" / "5 days ago"."""
-    due = _next_due_date(point)
+    due = point.next_due_date
     if due is None:
         return None
     return datetime.combine(due, time.min).replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
@@ -119,7 +113,7 @@ PLACE_SENSORS: tuple[EngieSensorDescription, ...] = (
         translation_key="due_date",
         # The same date as "Due date (relative)", as text for templates.
         entity_registry_enabled_default=False,
-        value_fn=lambda p: _iso(_next_due_date(p)),
+        value_fn=lambda p: _iso(p.next_due_date),
     ),
     EngieSensorDescription(
         key="due_date_timestamp",

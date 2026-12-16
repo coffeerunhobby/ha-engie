@@ -326,3 +326,28 @@ async def test_a_failure_retries_in_15_minutes_then_returns_to_6_hours(loaded):
     StubApi.failing_poc = None
     await coordinator.async_refresh()
     assert coordinator.update_interval == timedelta(hours=6)
+
+
+async def test_an_unpaid_invoice_is_red_until_it_is_paid(hass: HomeAssistant, loaded):
+    entity_id = f"binary_sensor.{DOMAIN}_{P.POC_A}_unpaid_invoice"
+    point = loaded.runtime_data.data[P.POC_A]
+    state = hass.states.get(entity_id)
+    assert state.attributes["device_class"] == "problem"
+    assert state.state == ("on" if point.unpaid_invoices else "off")
+
+    for invoice in point.invoices:
+        invoice.unpaid = True
+        invoice.due_date = date(2099, 1, 31)
+    loaded.runtime_data.async_set_updated_data(loaded.runtime_data.data)
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state.state == "on"
+    assert state.attributes["unpaid_invoices"] == len(point.invoices)
+    assert state.attributes["next_due_date"] == "2099-01-31"
+    assert hass.states.get(f"binary_sensor.{DOMAIN}_{P.POC_A}_overdue").state == "off"
+
+    for invoice in point.invoices:
+        invoice.unpaid = False
+    loaded.runtime_data.async_set_updated_data(loaded.runtime_data.data)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "off"

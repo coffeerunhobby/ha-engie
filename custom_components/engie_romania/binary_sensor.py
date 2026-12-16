@@ -48,7 +48,10 @@ async def async_setup_entry(
         for poc, point in (coordinator.data or {}).items():
             if poc not in known:
                 known.add(poc)
-                entities.append(EngieOverdueBinarySensor(coordinator, config_entry, poc))
+                entities += [
+                    EngieUnpaidBinarySensor(coordinator, config_entry, poc),
+                    EngieOverdueBinarySensor(coordinator, config_entry, poc),
+                ]
             for meter in point.meters:
                 tag = f"{poc}:self_reading_open_{meter.division}"
                 if tag not in known:
@@ -63,6 +66,35 @@ async def async_setup_entry(
 
     _add_new()
     config_entry.async_on_unload(coordinator.async_add_listener(_add_new))
+
+
+class EngieUnpaidBinarySensor(EngiePlaceEntity, BinarySensorEntity):
+    """On from the moment an invoice is issued until it is paid."""
+
+    _attr_translation_key = "unpaid_invoice"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(
+        self, coordinator: EngieCoordinator, config_entry: EngieConfigEntry, poc: str
+    ) -> None:
+        super().__init__(coordinator, config_entry, poc, "unpaid_invoice")
+
+    @property
+    def is_on(self) -> bool | None:
+        point = self._point
+        return bool(point.unpaid_invoices) if point else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        point = self._point
+        if point is None:
+            return None
+        due = point.next_due_date
+        return {
+            "amount_due": point.amount_due,
+            "unpaid_invoices": len(point.unpaid_invoices),
+            "next_due_date": due.isoformat() if due else None,
+        }
 
 
 class EngieOverdueBinarySensor(EngiePlaceEntity, BinarySensorEntity):
